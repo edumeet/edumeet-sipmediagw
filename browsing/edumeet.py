@@ -2,13 +2,15 @@
 import json
 import os
 import sys
+import time
 import traceback
 from browsing import Browsing, slideBitrate, slideFrameRate
-from secondScreen import SecondScreen
+from secondScreen import SecondScreen, xdotool
 
 # The camera widths of eduMEET above its default, 'medium' (640 pixels).
 CAMERA_RESOLUTIONS = ((1280, 'high'), (1920, 'veryhigh'), (3840, 'ultra'))
 DEFAULT_CAMERA_WIDTH = 640
+FOCUS_INTERVAL = 1
 
 # Settings that are there already, after a reload of the page, stay.
 SETTINGS_SCRIPT = """
@@ -57,7 +59,10 @@ class EduMeet(Browsing):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.second = None
-        self.secondWanted = os.getenv("DUAL_SCREEN_LAYOUT") == "true" and os.getenv("AUDIO_ONLY") != "true"
+        self.onScreen = os.getenv("AUDIO_ONLY") != "true"
+        self.secondWanted = os.getenv("DUAL_SCREEN_LAYOUT") == "true" and self.onScreen
+        self.meetingWindow = None
+        self.focusChecked = -FOCUS_INTERVAL
 
     def presetSettings(self):
         settings = self.pageSettings()
@@ -80,6 +85,8 @@ class EduMeet(Browsing):
     # The second screen of the room system instead of the dual screen layout of the base class: the video of
     # one share or extra video in a window of its own (see secondScreen.py). Without it the call goes on.
     def manageLayout(self):
+        if self.onScreen:
+            self.keepFocus()
         if not self.secondWanted:
             return
         if self.second is None:
@@ -89,7 +96,23 @@ class EduMeet(Browsing):
                 print("Second screen not available: {}".format(e), flush=True)
                 self.secondWanted = False
                 return
+        self.second.mainWindow = self.meetingWindow
         self.second.step(self.screenShared)
+
+    # The buttons of the phone arrive as keys in the focused window. When the room presents, the "is sharing
+    # your screen" window of Chromium takes the focus, and after the presentation no window has it.
+    def keepFocus(self):
+        now = time.monotonic()
+        if now - self.focusChecked < FOCUS_INTERVAL:
+            return
+        self.focusChecked = now
+        if self.meetingWindow is None:
+            windows = xdotool("search", "--onlyvisible", "--name", " - Chromium$").split()
+            if len(windows) != 1:
+                return
+            self.meetingWindow = windows[0]
+        if xdotool("getactivewindow") != self.meetingWindow:
+            xdotool("windowactivate", self.meetingWindow)
 
     def startSecondScreen(self):
         width, height = (int(v) for v in os.getenv("VID_SIZE_SLIDE", "1280x720").split('x'))

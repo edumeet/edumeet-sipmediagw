@@ -84,10 +84,11 @@ class Env:
         self.screen = SecondScreen(self.driver, area=(2560, 0), size=(1280, 720), display=":99", fps=30,
                                    bitrate=2000000, baresip=self.baresip.append, focus=self.focusCommand,
                                    clock=lambda: self.now)
+        self.screen.mainWindow = "main-window"
 
     def focusCommand(self, *args):
         self.focus.append(args)
-        return "main-window" if args[0] == "getactivewindow" else ""
+        return ""
 
     def wish(self, wanted=True, count=1, key="a"):
         self.driver.state = {"wanted": wanted, "count": count, "key": key if count else None}
@@ -155,7 +156,16 @@ def test_the_meeting_window_gets_the_keys_back(env):
     env.step()
     env.screen.floorChanged(True)
     env.step()
-    assert env.focus == [("getactivewindow",), ("windowactivate", "--sync", "main-window")]
+    assert env.focus == [("windowactivate", "--sync", "main-window")]
+
+
+def test_a_meeting_window_that_is_not_known_is_not_activated(env):
+    env.screen.mainWindow = None
+    env.wish()
+    env.step()
+    env.screen.floorChanged(True)
+    env.step()
+    assert env.focus == [] and env.screen.window
 
 
 def test_a_refusal_ends_the_wish(env):

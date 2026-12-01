@@ -123,6 +123,7 @@ def session_with_second_screen(monkeypatch, layout="true", audioOnly=None, slide
     session = edumeet.EduMeet()
     session.width, session.height, session.screenShared = 1280, 720, False
     monkeypatch.setattr(edumeet, "SecondScreen", MagicMock())
+    monkeypatch.setattr(edumeet, "xdotool", MagicMock(return_value=""))
     return session
 
 
@@ -168,3 +169,74 @@ def test_the_channel_events_go_to_the_second_screen(monkeypatch):
     session.manageLayout()
     session.floorChanged(False)
     session.second.floorChanged.assert_called_once_with(False)
+
+
+# The focus stays on the meeting: the buttons of the phone are keys for the focused window
+
+class Screen:
+    """xdotool, with the windows of the virtual screen."""
+
+    def __init__(self, monkeypatch, session, windows=("10",), active="10"):
+        self.windows, self.active, self.calls, self.now = list(windows), active, [], 100.0
+        monkeypatch.setattr(edumeet, "xdotool", self)
+        monkeypatch.setattr(edumeet.time, "monotonic", lambda: self.now)
+        self.session = session
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        if args[0] == "search":
+            return "\n".join(self.windows)
+        if args[0] == "getactivewindow":
+            return self.active
+        self.active = args[-1]
+        return ""
+
+    def loop(self, seconds=1.0):
+        self.now += seconds
+        self.session.manageLayout()
+
+    def activated(self):
+        return [c[-1] for c in self.calls if c[0] == "windowactivate"]
+
+
+@pytest.mark.parametrize("layout", ["true", "false"])
+def test_the_meeting_gets_the_focus_back(monkeypatch, layout):
+    session = session_with_second_screen(monkeypatch, layout=layout)
+    screen = Screen(monkeypatch, session)
+    screen.loop()
+    screen.loop()
+    assert screen.activated() == []
+    for other in ("77", ""):                 # the window "is sharing your screen", then no window at all
+        screen.active = other
+        screen.loop()
+        assert screen.active == "10"
+    assert screen.activated() == ["10", "10"]
+
+
+def test_the_meeting_window_is_found_once_at_the_start(monkeypatch):
+    session = session_with_second_screen(monkeypatch)
+    screen = Screen(monkeypatch, session, windows=())
+    screen.loop()
+    assert session.meetingWindow is None and screen.activated() == []
+    screen.windows = ["10"]
+    screen.loop()
+    screen.windows = ["10", "55"]            # the window of the second screen has a Chromium title too
+    screen.active = "55"
+    screen.loop()
+    assert session.meetingWindow == "10" and screen.active == "10"
+    assert session.second.mainWindow == "10"
+
+
+def test_the_focus_is_checked_once_a_second(monkeypatch):
+    session = session_with_second_screen(monkeypatch)
+    screen = Screen(monkeypatch, session)
+    for _ in range(50):
+        screen.loop(seconds=0.02)
+    assert len([c for c in screen.calls if c[0] == "getactivewindow"]) <= 2
+
+
+def test_an_audio_call_has_no_window(monkeypatch):
+    session = session_with_second_screen(monkeypatch, audioOnly="true")
+    screen = Screen(monkeypatch, session)
+    screen.loop()
+    assert screen.calls == []

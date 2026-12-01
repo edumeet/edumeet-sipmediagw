@@ -232,8 +232,6 @@ class SecondScreen:
     # The window of the share of `key` is opened by the page itself, then placed on the second area.
     def open(self, key):
         known = set(self.windows())
-        if self.mainWindow is None:
-            self.mainWindow = self.focus("getactivewindow") or None
         if not self.page("secondScreenOpen", key):
             return None
         deadline = self.clock() + WINDOW_TIMEOUT

@@ -19,7 +19,7 @@ session.screen0.toolbar.widthPercent:    80
 session.screen0.toolbar.maxOver:    false
 session.screen0.toolbar.tools:    prevworkspace, workspacename, nextworkspace, iconbar, systemtray, clock
 session.screen0.toolbar.onhead:    1
-session.screen0.toolbar.visible:    true
+session.screen0.toolbar.visible:    false
 session.screen0.toolbar.layer:    Dock
 session.screen0.toolbar.placement:    TopCenter
 session.screen0.titlebar.left:    Stick 
