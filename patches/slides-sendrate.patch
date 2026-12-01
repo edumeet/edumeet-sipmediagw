@@ -1,0 +1,11 @@
+--- a/src/config.c
++++ b/src/config.c
+@@ -540,6 +540,8 @@
+ 		cfg->slides.height = size.h;
+ 	}
+ 	(void)conf_get_u32(conf, "slides_bitrate", &cfg->slides.bitrate);
++	(void)conf_get_u32(conf, "slides_sendrate",
++			   &cfg->slides.send_bitrate);
+ 	(void)conf_get_float(conf, "slides_fps", &cfg->slides.fps);
+ 	(void)conf_get_bool(conf, "slides_fullscreen",
+ 			    &cfg->slides.fullscreen);

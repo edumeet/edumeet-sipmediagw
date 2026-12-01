@@ -1,0 +1,84 @@
+--- a/modules/x11grab/x11grab.c
++++ b/modules/x11grab/x11grab.c
+@@ -5,6 +5,8 @@
+  */
+ #define _DEFAULT_SOURCE 1
+ #define _BSD_SOURCE 1
++#include <stdio.h>
++#include <string.h>
+ #include <unistd.h>
+ #ifndef SOLARIS
+ #define _XOPEN_SOURCE 1
+@@ -31,6 +33,8 @@
+ 	pthread_t thread;
+ 	bool run;
+ 	int fps;
++	int x;
++	int y;
+ 	struct vidsz size;
+ 	enum vidfmt pixfmt;
+ 	vidsrc_frame_h *frameh;
+@@ -44,7 +48,27 @@
+ static int x11grab_open(struct vidsrc_st *st, const struct vidsz *sz,
+ 			const char *dev)
+ {
+-	int x = 0, y = 0;
++	char disp[64];
++	const char *plus = dev ? strchr(dev, '+') : NULL;
++	int scr;
++
++	/* ":99+2560+0" is the area of display ":99" that starts at 2560,0 */
++	st->x = 0;
++	st->y = 0;
++
++	if (plus) {
++		const size_t n = (size_t)(plus - dev);
++
++		if (n >= sizeof(disp) ||
++		    sscanf(plus, "+%d+%d", &st->x, &st->y) != 2) {
++			warning("x11grab: invalid device '%s'\n", dev);
++			return EINVAL;
++		}
++
++		memcpy(disp, dev, n);
++		disp[n] = '\0';
++		dev = disp;
++	}
+ 
+ 	st->disp = XOpenDisplay(dev);
+ 	if (!st->disp) {
+@@ -52,9 +76,19 @@
+ 		return ENODEV;
+ 	}
+ 
++	/* Xlib ends the process when an area reaches over the display */
++	scr = DefaultScreen(st->disp);
++	if (st->x < 0 || st->y < 0 ||
++	    st->x + (int)sz->w > DisplayWidth(st->disp, scr) ||
++	    st->y + (int)sz->h > DisplayHeight(st->disp, scr)) {
++		warning("x11grab: %ux%u at %d,%d is not on the display\n",
++			sz->w, sz->h, st->x, st->y);
++		return EINVAL;
++	}
++
+ 	st->image = XGetImage(st->disp,
+ 			      RootWindow(st->disp, DefaultScreen(st->disp)),
+-			      x, y, sz->w, sz->h, AllPlanes, ZPixmap);
++			      st->x, st->y, sz->w, sz->h, AllPlanes, ZPixmap);
+ 	if (!st->image) {
+ 		warning("x11grab: error creating Ximage\n");
+ 		return ENODEV;
+@@ -78,12 +112,11 @@
+ 
+ static inline uint8_t *x11grab_read(struct vidsrc_st *st)
+ {
+-	const int x = 0, y = 0;
+ 	XImage *im;
+ 
+ 	im = XGetSubImage(st->disp,
+ 			  RootWindow(st->disp, DefaultScreen(st->disp)),
+-			  x, y, st->size.w, st->size.h, AllPlanes, ZPixmap,
++			  st->x, st->y, st->size.w, st->size.h, AllPlanes, ZPixmap,
+ 			  st->image, 0, 0);
+ 	if (!im)
+ 		return NULL;

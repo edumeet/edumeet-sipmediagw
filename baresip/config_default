@@ -62,6 +62,7 @@ slides_source		fakevideo,nil
 slides_display		x11
 slides_size		2x2
 slides_bitrate		1000
+slides_sendrate		20000000
 slides_fps		1.00
 slides_fullscreen	no
 slidenc_format		yuv420p

@@ -13,12 +13,26 @@ from selenium.common.exceptions import NoSuchWindowException, WebDriverException
 import rtcstatsTrace
 
 MAX_RELOADS = 20
+# The second video of the room system (VID_SIZE_SLIDE) is sent at VID_FPS_SLIDE.
+DEFAULT_SLIDE_FPS = 5
 # A refused meeting (not open yet, or over) stays on screen this long, then the call ends.
 REFUSED_HOLD_SECONDS = 30
 JOIN_STATE = ("if (!window.meeting) return 'reloaded';"
               "if (window.meeting.joined) return 'joined';"
               "if (window.meeting.refusal) return 'refused:' + window.meeting.refusal;"
               "return window.meeting.awaitingInput || null;")
+
+
+def slideFrameRate():
+    try:
+        rate = int(os.getenv("VID_FPS_SLIDE") or DEFAULT_SLIDE_FPS)
+    except ValueError:
+        return DEFAULT_SLIDE_FPS
+    return rate if 1 <= rate <= 30 else DEFAULT_SLIDE_FPS
+
+
+def slideBitrate(fps):
+    return 1000000 if fps <= DEFAULT_SLIDE_FPS else 2000000
 
 
 class Browsing:
@@ -171,6 +185,10 @@ class Browsing:
     def browse(self):
         pass
 
+    # The content channel of the room system (BFCP): granted, or refused, taken back and released.
+    def floorChanged(self, granted):
+        pass
+
     def dualScreenLayout(self):
         self.slideSelector = self.driver.execute_script("return window.meeting.slideSelector;")
 
@@ -183,7 +201,8 @@ class Browsing:
                 console.log('[INFO] Setting up dual screen layout...');
                 try {
                     meeting.slideStreamer = new SlideStreamer({
-                        selector: meeting.slideSelector
+                        selector: meeting.slideSelector,
+                        fps: arguments[1]
                     });
                     meeting.slideStreamer.start(arguments[0]);
                 } catch (error) {
@@ -200,7 +219,7 @@ class Browsing:
                 }
             }
             """
-            self.driver.execute_script(js, slideRes)
+            self.driver.execute_script(js, slideRes, slideFrameRate())
             self.dualScreenLayout()
         else: # single screen layout by default (nothing to do)
             return
@@ -225,7 +244,9 @@ class Browsing:
 
         if streamedSlide == True and self.streamedSlide == False and self.screenShared == False:
             slideRes = os.getenv("VID_SIZE_SLIDE", "1280x720")
-            slideSrcCommand  = 'echo "/slidesrc avformat,http://0.0.0.0:8080,{},5,1000000" | netcat -q 1 127.0.0.1 5555'.format(slideRes)
+            fps = slideFrameRate()
+            slideSrcCommand  = 'echo "/slidesrc avformat,http://0.0.0.0:8080,{},{},{}" | netcat -q 1 127.0.0.1 5555'.format(
+                slideRes, fps, slideBitrate(fps))
             subprocess.run([slideSrcCommand], shell=True)
             subprocess.run(['echo "/floorreq" | netcat -q 1 127.0.0.1 5555'], shell=True)
             self.streamedSlide = True

@@ -15,6 +15,7 @@ import threading
 from baresipCmd import BaresipCmd
 from ivr import IVR
 from netstring import Netstring
+from secondScreen import floorEvent
 
 # Default Baresip host
 baresipHost = "localhost"
@@ -192,6 +193,11 @@ def event_handler(data, args):
         print(data, flush=True)
         if data['param'] in ('VIDEO_SLIDES_START', 'VIDEO_SLIDES_STOP'):
             args['ivr'].showSlides(data['param'] == 'VIDEO_SLIDES_START')
+
+    if data['type'] == 'MODULE':
+        granted = floorEvent(data.get('param'))
+        if granted is not None:
+            args['ivr'].floorChanged(granted)
 
     if data['type'] == 'CHAT_INPUT':
         if 'text' in data:

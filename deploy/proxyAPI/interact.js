@@ -971,11 +971,57 @@ function paintCapture() {
 function paintDualAvailability() {
   const sw = document.querySelector('.ctrl__switch[data-icon="dual_screen_icon"]');
   if (!sw) return;
-  const none = shareSeen === false;
+  const second = ctrlState && ctrlState.secondScreen;
+  // With a list of the videos, the switch works for an extra video without a share too.
+  const none = second ? second.count === 0 && !second.wanted : shareSeen === false;
   const row = sw.closest('.ctrl');
+  const hint = row.querySelector('.ctrl__hint');
   sw.disabled = none;
   row.classList.toggle('ctrl--waiting', none);
-  if (none) row.querySelector('.ctrl__hint').textContent = TEXTS[currentLang].dualWaiting;
+  if (none) hint.textContent = TEXTS[currentLang].dualWaiting;
+  else if (second && !second.wanted && ['refused', 'failed'].includes(second.reason)) {
+    hint.textContent = TEXTS[currentLang].secondRefused;
+  }
+  paintSecondNav();
+}
+
+// Next and previous of the second screen, under its switch: only while it is on and there is more than
+// one video to choose from.
+function paintSecondNav() {
+  const sw = document.querySelector('.ctrl__switch[data-icon="dual_screen_icon"]');
+  let nav = $('second-nav');
+  const second = ctrlState && ctrlState.secondScreen;
+  const shown = !!(sw && second && second.wanted && second.count > 1);
+  if (!shown) {
+    if (nav) nav.hidden = true;
+    return;
+  }
+  if (!nav) {
+    nav = document.createElement('div');
+    nav.id = 'second-nav';
+    nav.className = 'second-nav';
+    for (const action of ['previous', 'next']) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'second-nav__btn';
+      btn.dataset.action = action;
+      btn.addEventListener('click', async () => {
+        await sendCommand('secondScreen', action, { startPolling: false });
+        await syncCtrlState(true);
+      });
+      nav.appendChild(btn);
+    }
+    const label = document.createElement('span');
+    label.className = 'second-nav__label';
+    nav.insertBefore(label, nav.lastChild);
+  }
+  const row = sw.closest('.ctrl');
+  if (row.nextElementSibling !== nav) row.after(nav);
+  nav.hidden = false;
+  const t = TEXTS[currentLang];
+  nav.querySelector('[data-action="previous"]').textContent = '\u25C0 ' + t.secondPrevious;
+  nav.querySelector('[data-action="next"]').textContent = t.secondNext + ' \u25B6';
+  nav.querySelector('.second-nav__label').textContent = second.index + '/' + second.count + (second.name ? ' ' + second.name : '');
 }
 
 async function syncCtrlState(force = false) {
@@ -1137,7 +1183,12 @@ async function renderMenuOptions() {
       sw.addEventListener('change', async () => {
         const want = sw.checked;
         ctrlHoldUntil = Date.now() + 5000;
-        await sendKey(opt.dtmf);
+        // The second screen also ends by itself: its key, which toggles, could turn it on again.
+        if (icon === 'dual_screen_icon' && ctrlState && ctrlState.secondScreen) {
+          await sendCommand('secondScreen', want ? 'on' : 'off', { startPolling: false });
+        } else {
+          await sendKey(opt.dtmf);
+        }
         await syncCtrlStateExpecting(icon, want);
       });
 

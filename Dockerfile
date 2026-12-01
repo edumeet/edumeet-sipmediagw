@@ -13,6 +13,13 @@ ENV BARESIP_BRANCH=${BARESIP_BRANCH} \
     BARESIP_VERSION=${BARESIP_VERSION} \
     GW_VERSION=${GW_VERSION}
 
+# The second screen. baresip sends one area of the virtual screen (":99+2560+0"), a key frame after a
+# change of the source (without it the room system waits up to 10 s for a picture) and paces the second
+# video by slides_sendrate, as the main video by video_sendrate (paced at the bitrate of the encoder, every
+# second frame of a moving picture is skipped). A stop of a source can no longer miss the thread that sends
+# and then wait for it for ever.
+COPY patches /tmp/patches
+
 # Cisco TC endpoints speak BFCP version 1 over UDP and acknowledge FloorStatus and
 # FloorRequestStatus with their own primitives, 93 and 91. They ignore the standard FloorStatusAck
 # and FloorRequestStatusAck, repeat FloorStatus, then stop BFCP and send the presentation inside
@@ -37,6 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && cmake --install build && cd .. \
     && git clone --branch ${BARESIP_BRANCH} https://github.com/Renater/baresip.git && cd baresip \
     && sed -i 's/^\(\s*\)BFCP_FLOOR_STATUS_ACK,$/\1msg->ver == BFCP_VER1 ? (enum bfcp_prim)93 : BFCP_FLOOR_STATUS_ACK,/; s/^\(\s*\)BFCP_FLOOR_REQ_STATUS_ACK,$/\1msg->ver == BFCP_VER1 ? (enum bfcp_prim)91 : BFCP_FLOOR_REQ_STATUS_ACK,/' src/bfcp.c \
+    && patch -p1 < /tmp/patches/x11grab-offset.patch && patch -p1 < /tmp/patches/video-source.patch \
+    && patch -p1 < /tmp/patches/slides-sendrate.patch \
     && grep -q '(enum bfcp_prim)93 : BFCP_FLOOR_STATUS_ACK' src/bfcp.c && grep -q '(enum bfcp_prim)91 : BFCP_FLOOR_REQ_STATUS_ACK' src/bfcp.c \
     && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && cmake --install build && cd .. \
     && rm -r baresip re \

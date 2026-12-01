@@ -41,7 +41,8 @@ with patch.dict(sys.modules, {name: module for name, module in STAND_INS.items()
     import browsing as browsing_module
 
 ASSETS = os.path.normpath(os.path.join(os.path.dirname(browsing_module.__file__), "../browsing/assets"))
-ENV = ("AUDIO_ONLY", "DUAL_SCREEN_LAYOUT", "DUAL_SCREEN_BY_DEFAULT", "ENDING_TIMEOUT", "VID_SIZE_SLIDE", "GW_NAME")
+ENV = ("AUDIO_ONLY", "DUAL_SCREEN_LAYOUT", "DUAL_SCREEN_BY_DEFAULT", "ENDING_TIMEOUT", "VID_SIZE_SLIDE", "VID_FPS_SLIDE",
+       "GW_NAME")
 
 
 def baresip(command):
@@ -275,9 +276,19 @@ def test_the_dual_screen_layout_streams_the_slides_at_the_slide_size(monkeypatch
     session.manageLayout()
     layout, selector = session.driver.execute_script.call_args_list
     assert "new SlideStreamer(" in layout.args[0] and "slideStreamer.stop()" in layout.args[0]
-    assert layout.args[1:] == (expected,)
+    assert layout.args[1:] == (expected, 5)
     assert selector.args == ("return window.meeting.slideSelector;",)
     assert session.slideSelector == "#slides"
+
+
+@pytest.mark.parametrize("fps, expected", [("30", 30), ("15", 15), ("", 5), ("fast", 5), ("0", 5), ("60", 5)])
+def test_the_frame_rate_of_the_second_video_goes_to_the_streamer(monkeypatch, fps, expected):
+    monkeypatch.setenv("DUAL_SCREEN_LAYOUT", "true")
+    monkeypatch.setenv("VID_FPS_SLIDE", fps)
+    session = with_driver(new_session(), lambda script, *args: "#slides" if "slideSelector;" in script else None)
+    session.manageLayout()
+    layout = session.driver.execute_script.call_args_list[0]
+    assert "fps: arguments[1]" in layout.args[0] and layout.args[1:] == ("1280x720", expected)
 
 
 # Slides shared in the meeting go to the room system as the second video
@@ -297,6 +308,28 @@ def test_shared_slides_start_the_second_video(monkeypatch):
                                   baresip("/floorreq")]
     assert session.streamedSlide is True
     assert slide_check(session, True).call_count == 0
+
+
+@pytest.mark.parametrize("fps, rate, bitrate", [("30", 30, 2000000), ("15", 15, 2000000), ("5", 5, 1000000), ("0", 5, 1000000)])
+def test_the_second_video_is_sent_at_its_frame_rate(monkeypatch, fps, rate, bitrate):
+    monkeypatch.setenv("VID_SIZE_SLIDE", "1280x720")
+    monkeypatch.setenv("VID_FPS_SLIDE", fps)
+    run = slide_check(with_driver(new_session()), True)
+    assert run.call_args_list[0] == baresip(f"/slidesrc avformat,http://0.0.0.0:8080,1280x720,{rate},{bitrate}")
+
+
+@pytest.mark.parametrize("value, seconds", [("30", 1 / 30), ("15", 1 / 15), (None, 0.2), ("fast", 0.2), ("0", 0.2), ("99", 0.2)])
+def test_the_bridge_follows_the_frame_rate(monkeypatch, value, seconds):
+    monkeypatch.delenv("VID_FPS_SLIDE", raising=False)
+    if value is not None:
+        monkeypatch.setenv("VID_FPS_SLIDE", value)
+    stubs = {"aiohttp": types.ModuleType("aiohttp")}
+    stubs["aiohttp"].web = MagicMock()
+    stubs["aiohttp"].WSMsgType = MagicMock()
+    with patch.dict(sys.modules, stubs):
+        sys.modules.pop("slideBridge", None)
+        import slideBridge
+        assert slideBridge.frameInterval() == pytest.approx(seconds)
 
 
 def test_the_end_of_the_slides_stops_the_second_video():

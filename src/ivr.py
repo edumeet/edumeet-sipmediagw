@@ -251,6 +251,10 @@ class IVR:
         self.browsingObj.slidesShown = lambda: self.screenShared
         self.browsingObj.run()
 
+    def floorChanged(self, granted):
+        if self.browsingObj:
+            self.browsingObj.floorChanged(granted)
+
     def showSlides(self, shown):
         # Before the meeting is joined, s and q would reach the keypad of the room
         # screen: the browsing shares the slides when it joins if they are still shown.

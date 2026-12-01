@@ -826,6 +826,25 @@ class TestSendCommandConnector:
             gw.sendCommand("my-gw", {"command": command, "param1": "maybe"})
         execute.assert_not_called()
 
+    @pytest.mark.parametrize("action", ["on", "off", "next", "previous"])
+    def test_second_screen(self, connector_gw, action):
+        gw, execute, _ = connector_gw
+        execute.return_value = True
+        assert gw.sendCommand("my-gw", {"command": "secondScreen", "param1": action}) == {"ack": True, "secondScreen": True}
+        gw_id, script, value = execute.call_args.args
+        assert gw_id == "3" and value == action and "window.meeting.secondScreenCommand(arguments[0])" in script
+
+    def test_second_screen_without_support_is_reported(self, connector_gw):
+        gw, execute, _ = connector_gw
+        execute.return_value = False
+        assert gw.sendCommand("my-gw", {"command": "secondScreen", "param1": "next"}) == {"ack": True, "secondScreen": False}
+
+    def test_second_screen_value_is_checked(self, connector_gw):
+        gw, execute, _ = connector_gw
+        with pytest.raises(ValueError, match="secondScreen param1"):
+            gw.sendCommand("my-gw", {"command": "secondScreen", "param1": "left"})
+        execute.assert_not_called()
+
     def test_meeting_token_goes_to_the_connector(self, connector_gw):
         gw, execute, _ = connector_gw
         execute.return_value = True

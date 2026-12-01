@@ -103,6 +103,8 @@ checkEventSrv() {
     fi
 }
 
+# The value goes into a JSON file.
+[[ "$DUAL_SCREEN_LAYOUT" == "true" ]] || export DUAL_SCREEN_LAYOUT=false
 envsubst < /var/browsing/assets/config.template.json > /var/browsing/assets/config.json
 
 if [[ "$MAIN_APP" == "recording" && $(ls /var/recording/*.mp4 2>/dev/null) ]]; then
@@ -177,7 +179,12 @@ if [[ "$AUDIO_ONLY" != "true" ]]; then
     PIX_DEPTH="24"
 
     IFS="x" read -r VID_W_APP VID_H_APP <<<$VID_SIZE_APP
-    VID_WX2_APP=$(( 2*$VID_W_APP ))
+    # The meeting, the room's presentation, and with the second screen the windows of its videos.
+    SCREENS=2
+    if [[ "$DUAL_SCREEN_LAYOUT" == "true" ]]; then
+        SCREENS=3
+    fi
+    VID_WX2_APP=$(( $SCREENS*$VID_W_APP ))
 
     mkdir -p /tmp/.X11-unix
     sudo chmod 1777 /tmp/.X11-unix
@@ -193,6 +200,10 @@ if [[ "$AUDIO_ONLY" != "true" ]]; then
                 $VID_W_APP"/640x"$VID_H_APP"/360+0+0" screen | logParse -p "xrandr"
         DISPLAY=$DISPLAY_WEB xrandr --setmonitor screen1 \
                 $VID_W_APP"/640x"$VID_H_APP"/360+"$VID_W_APP"+0" none | logParse -p "xrandr"
+        if [[ "$SCREENS" == 3 ]]; then
+            DISPLAY=$DISPLAY_WEB xrandr --setmonitor screen2 \
+                    $VID_W_APP"/640x"$VID_H_APP"/360+"$(( 2*$VID_W_APP ))"+0" none | logParse -p "xrandr"
+        fi
 
         DISPLAY=$DISPLAY_WEB fluxbox | logParse -p "fluxbox" &
         DISPLAY=$DISPLAY_WEB unclutter -idle 1 &

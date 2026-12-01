@@ -467,6 +467,16 @@
           "en": "Show / Hide the participants list",
           "fr": "Afficher / Masquer la liste des participants",
           "icon": "participants_icon"
+        },
+        {
+          "dtmf": 6,
+          "en": "Second screen on / off",
+          "fr": "Second écran activé / désactivé",
+          "icon": "dual_screen_icon",
+          "enable": {
+            "value": ${DUAL_SCREEN_LAYOUT},
+            "ref": true
+          }
         }
       ]
     }

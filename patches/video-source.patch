@@ -1,0 +1,45 @@
+--- a/src/video.c
++++ b/src/video.c
+@@ -284,8 +284,10 @@
+ 
+ 	/* transmit */
+ 	if (re_atomic_rlx(&vtx->run)) {
++		mtx_lock(vtx->lock_tx);
+ 		re_atomic_rlx_set(&vtx->run, false);
+ 		cnd_signal(&vtx->wait);
++		mtx_unlock(vtx->lock_tx);
+ 		thrd_join(vtx->thrd, NULL);
+ 	}
+ 	mtx_lock(vtx->lock_tx);
+@@ -537,7 +539,9 @@
+ 	while (re_atomic_rlx(&vtx->run)) {
+ 		mtx_lock(vtx->lock_tx);
+ 		if (!vtx->sendq.head) {
+-			cnd_wait(&vtx->wait, vtx->lock_tx);
++			/* The stop takes the lock: its signal is never lost */
++			if (re_atomic_rlx(&vtx->run))
++				cnd_wait(&vtx->wait, vtx->lock_tx);
+ 			qent = NULL;
+ 			mtx_unlock(vtx->lock_tx);
+ 			continue;
+@@ -1524,8 +1528,10 @@
+ 	v->vtx.vsrc = mem_deref(v->vtx.vsrc);
+ 
+ 	if (re_atomic_rlx(&v->vtx.run)) {
++		mtx_lock(v->vtx.lock_tx);
+ 		re_atomic_rlx_set(&v->vtx.run, false);
+ 		cnd_signal(&v->vtx.wait);
++		mtx_unlock(v->vtx.lock_tx);
+ 		thrd_join(v->vtx.thrd, NULL);
+ 	}
+ 
+@@ -1909,6 +1915,9 @@
+ 	str_ncpy(v->vtx.module, name, sizeof(v->vtx.module));
+ 	str_ncpy(v->vtx.device, dev, sizeof(v->vtx.device));
+ 
++	/* The key frame of the stopped source was flushed from the queue */
++	video_req_keyframe(v);
++
+ 	if (active)
+ 		err = video_start_source(v);
+ 

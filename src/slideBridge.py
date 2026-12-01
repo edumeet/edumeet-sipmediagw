@@ -5,10 +5,22 @@ serve them as an MJPEG multipart stream.
 """
 
 import asyncio
+import os
 from aiohttp import web, WSMsgType
 
 BOUNDARY = "frame"
+DEFAULT_FPS = 5
 lastFrame = None
+
+
+# VID_FPS_SLIDE as in browsing.py: the rate of the second video of the room system.
+def frameInterval():
+    try:
+        rate = int(os.getenv("VID_FPS_SLIDE") or DEFAULT_FPS)
+    except ValueError:
+        rate = DEFAULT_FPS
+    return 1 / (rate if 1 <= rate <= 30 else DEFAULT_FPS)
+
 
 async def wsHandler(request):
     """Handle incoming WebSocket connections and store last frame."""
@@ -37,6 +49,7 @@ async def mjpegHandler(request):
         },
     )
     await streamResponse.prepare(request)
+    interval = frameInterval()
 
     try:
         while True:
@@ -49,7 +62,7 @@ async def mjpegHandler(request):
                 await streamResponse.write(partHeader)
                 await streamResponse.write(lastFrame)
                 await streamResponse.write(b"\r\n")
-            await asyncio.sleep(0.2)  # approx 5 fps
+            await asyncio.sleep(interval)
     except (ConnectionResetError, asyncio.CancelledError):
         pass
 

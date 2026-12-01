@@ -539,6 +539,17 @@ class DockerGateway:
                 raise ValueError(
                     "reaction '{}' not supported by this connector".format(reactionName))
             return {"ack": True, "reaction": reactionName}
+        elif payload['command'] == 'secondScreen':
+            action = payload.get('param1')
+            if action not in ('on', 'off', 'next', 'previous'):
+                raise ValueError("secondScreen param1 must be 'on', 'off', 'next' or 'previous'")
+            ok = self.executeInExistingChromeSession(
+                gwId,
+                "return (window.meeting && window.meeting.secondScreenCommand) ? "
+                "window.meeting.secondScreenCommand(arguments[0]) : false;",
+                action
+            )
+            return {"ack": True, "secondScreen": bool(ok)}
         elif payload['command'] == 'mediaState':
             mediaState = self.executeInExistingChromeSession(
                 gwId,

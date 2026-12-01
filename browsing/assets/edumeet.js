@@ -47,6 +47,11 @@ class EduMeet extends UIHelper {
         this.token = token;
         this.audioOnly = audioOnly === "true";
         this.joined = false;
+        // The second video of the room system (src/secondScreen.py): off until the phone asks.
+        this.secondScreenEnabled = false;
+        this.secondWanted = false;
+        this.secondTarget = null;
+        this.secondReason = null;
     }
 
     _control(name) {
@@ -289,7 +294,100 @@ class EduMeet extends UIHelper {
         return false;
     }
 
+    // ---- Second screen: one share or extra video of the meeting as the second video of the room system
+
+    _windowButton(id) {
+        return document.querySelector(
+            `[data-edumeet-control="new-window"][data-edumeet-video-id="${CSS.escape(id)}"]`);
+    }
+
+    // The shares and extra videos of the others, shares first. The video of the room itself has no id.
+    _secondVideos() {
+        const rank = { screen: 0, extravideo: 1 };
+        const seen = new Set();
+        return [...document.querySelectorAll('video[data-edumeet-video-id]')]
+            .filter((v) => v.dataset.edumeetVideo in rank && this._windowButton(v.dataset.edumeetVideoId))
+            .filter((v) => !seen.has(v.dataset.edumeetVideoId) && seen.add(v.dataset.edumeetVideoId))
+            .sort((a, b) => rank[a.dataset.edumeetVideo] - rank[b.dataset.edumeetVideo]);
+    }
+
+    // The name on the tile of a video, not of another one.
+    _videoName(video) {
+        for (let el = video.parentElement; el && el.querySelectorAll('video').length === 1; el = el.parentElement) {
+            const chip = el.querySelector('.MuiChip-label');
+            if (chip) return chip.textContent.trim();
+        }
+        return '';
+    }
+
+    secondScreenState() {
+        if (!this.secondScreenEnabled) return null;
+        const videos = this._secondVideos();
+        let index = videos.findIndex((v) => v.dataset.edumeetVideoId === this.secondTarget);
+        if (index < 0) index = videos.length ? 0 : -1;
+        this.secondTarget = index < 0 ? null : videos[index].dataset.edumeetVideoId;
+        return {
+            wanted: this.secondWanted,
+            key: this.secondTarget,
+            count: videos.length,
+            index: index + 1,
+            name: index < 0 ? '' : this._videoName(videos[index]),
+            kind: index < 0 ? '' : videos[index].dataset.edumeetVideo,
+            reason: this.secondReason
+        };
+    }
+
+    secondScreenCommand(action) {
+        if (!this.secondScreenEnabled) return false;
+        if (action === 'toggle') action = this.secondWanted ? 'off' : 'on';
+        if (action === 'on') {
+            this.secondWanted = true;
+            this.secondReason = null;
+        } else if (action === 'off') {
+            this.secondWanted = false;
+        } else if (action === 'next' || action === 'previous') {
+            const videos = this._secondVideos();
+            if (!this.secondWanted || !videos.length) return false;
+            const i = Math.max(videos.findIndex((v) => v.dataset.edumeetVideoId === this.secondTarget), 0);
+            const step = action === 'next' ? 1 : -1;
+            this.secondTarget = videos[(i + step + videos.length) % videos.length].dataset.edumeetVideoId;
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    // Opens the window of the video; the gateway then places it.
+    secondScreenOpen(id) {
+        const button = this._windowButton(id);
+        if (!button || button.disabled) return false;
+        // Its window was closed from outside: this press only closes it for the page, the next try opens it.
+        const on = button.getAttribute('data-edumeet-on') === 'true';
+        button.click();
+        return !on;
+    }
+
+    // Closes the window of the video, with the button that opened it.
+    secondScreenClose(id) {
+        const button = this._windowButton(id);
+        if (!button || button.getAttribute('data-edumeet-on') !== 'true') return false;
+        button.click();
+        return true;
+    }
+
+    // The room system refused or took the channel, presents itself, or nothing is left to show.
+    secondScreenEnd(reason) {
+        this.secondWanted = false;
+        this.secondReason = reason;
+        return true;
+    }
+
     interact(key) {
+        if (key === '6' && this.secondScreenEnabled) {
+            this.secondScreenCommand('toggle');
+            console.log('[✓] Second screen: ' + (this.secondWanted ? 'on' : 'off'));
+            return;
+        }
         if (!(key in CONTROL_KEYS)) {
             console.warn('[!] Unknown DTMF key: ' + key);
             return;
@@ -434,7 +532,8 @@ class EduMeet extends UIHelper {
             media,
             panels: this.panelState(),
             screenShare: this.screenShareState(),
-            dualScreen: false,
+            dualScreen: this.secondScreenEnabled ? this.secondWanted : false,
+            secondScreen: this.secondScreenState(),
             reactions: Object.keys(REACTIONS)
         };
     }
