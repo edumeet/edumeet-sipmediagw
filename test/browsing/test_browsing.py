@@ -272,20 +272,20 @@ def test_the_dual_screen_layout_streams_the_slides_at_the_slide_size(monkeypatch
     monkeypatch.setenv("DUAL_SCREEN_LAYOUT", "true")
     if size:
         monkeypatch.setenv("VID_SIZE_SLIDE", size)
-    session = with_driver(new_session(), lambda script, *args: "#slides" if "slideSelector;" in script else None)
+    session = with_driver(new_session())
+    session.dualScreenLayout = MagicMock()
     session.manageLayout()
-    layout, selector = session.driver.execute_script.call_args_list
+    (layout,) = session.driver.execute_script.call_args_list
     assert "new SlideStreamer(" in layout.args[0] and "slideStreamer.stop()" in layout.args[0]
     assert layout.args[1:] == (expected, 5)
-    assert selector.args == ("return window.meeting.slideSelector;",)
-    assert session.slideSelector == "#slides"
+    session.dualScreenLayout.assert_called_once_with()
 
 
 @pytest.mark.parametrize("fps, expected", [("30", 30), ("15", 15), ("", 5), ("fast", 5), ("0", 5), ("60", 5)])
 def test_the_frame_rate_of_the_second_video_goes_to_the_streamer(monkeypatch, fps, expected):
     monkeypatch.setenv("DUAL_SCREEN_LAYOUT", "true")
     monkeypatch.setenv("VID_FPS_SLIDE", fps)
-    session = with_driver(new_session(), lambda script, *args: "#slides" if "slideSelector;" in script else None)
+    session = with_driver(new_session())
     session.manageLayout()
     layout = session.driver.execute_script.call_args_list[0]
     assert "fps: arguments[1]" in layout.args[0] and layout.args[1:] == ("1280x720", expected)
@@ -389,9 +389,17 @@ def test_a_key_goes_to_the_menu_or_the_meeting_page(key, shared):
     session.screenShared = key == "q"
     session.userInputs.put(key)
     session.interact()
-    assert scripts(session) == [(f"if(window.menu){{window.menu.interact('{key}');}}"
-                                 f"else if(window.meeting){{window.meeting.interact('{key}');}}")]
+    (call,) = session.driver.execute_script.call_args_list
+    assert "window.menu.interact(key)" in call.args[0] and "window.meeting.interact(key)" in call.args[0]
+    assert call.args[1:] == (key,)
     assert session.screenShared is shared
+
+
+def test_a_key_that_fails_does_not_end_the_call():
+    session = with_driver(new_session())
+    session.driver.execute_script.side_effect = RuntimeError("no page")
+    session.userInputs.put("1")
+    session.interact()
 
 
 # The whole session
