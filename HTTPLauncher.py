@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.exceptions import RequestValidationError, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Any, ClassVar, Dict, Optional
 import os
 import re
 import subprocess
@@ -468,6 +468,49 @@ class DockerGateway:
         self.executeInExistingChromeSession(
             gwId, self.KEYS_SCRIPT, [self.KEY_NAMES.get(key, key) for key in keys])
 
+    # Tokens stay valid after the call and chat is private: neither goes to the log.
+    HIDDEN_PARAMS: ClassVar[dict[str, tuple[str, ...]]] = {'meetingToken': ('param1',), 'signIn': ('param1',), 'sendChat': ('param1',)}
+
+    @classmethod
+    def loggable(cls, payload: dict[str, Any]) -> dict[str, Any]:
+        hidden = cls.HIDDEN_PARAMS.get(payload.get('command'), ())
+        return {key: ('***' if key in hidden and value else value) for key, value in payload.items()}
+
+    # Commands of the remote control for a signed-in room system, and the action of the page for each.
+    MODERATION: ClassVar[dict[str, str]] = {
+        'signOut': 'signOut',
+        'lobbyAdmitAll': 'admitAll',
+        'closeMeeting': 'closeMeeting',
+        'muteAll': 'muteAll',
+        'stopAllVideo': 'stopAllVideo',
+        'stopAllScreenshare': 'stopAllScreenshare',
+    }
+    JWT = re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
+    PEER_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
+
+    def moderate(self, gwId: str, action: str, *args) -> bool:
+        return bool(self.executeInExistingChromeSession(
+            gwId,
+            "return (window.meeting && window.meeting.moderate) ? "
+            "window.meeting.moderate(arguments[0], arguments[1]) : false;",
+            action,
+            args[0] if args else None
+        ))
+
+    def signIn(self, gwId: str, token: str, origin: str) -> bool:
+        if not self.JWT.fullmatch(token) or len(token) > 16384:
+            return False
+        # The sign-in page is on the eduMEET of the call: a token of another eduMEET is for another tenant.
+        pageOrigin = self.executeInExistingChromeSession(gwId, "return window.location.origin;")
+        if not origin or origin != pageOrigin:
+            return False
+        return bool(self.executeInExistingChromeSession(
+            gwId,
+            "return (window.meeting && window.meeting.signIn) ? "
+            "window.meeting.signIn(arguments[0]) : false;",
+            token
+        ))
+
     def sendCommand(self, gwUid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         gwData = DockerGateway.get_gw_info(gwUid)
         if gwData is None:
@@ -478,7 +521,7 @@ class DockerGateway:
         res = subprocess.Popen(gwSubProc, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         out, err = res.communicate()
         gwId = out.decode().strip()
-        print(f"[COMMAND] id={gwName} payload={payload}")
+        print(f"[COMMAND] id={gwName} payload={self.loggable(payload)}")
 
         if payload['command'] == 'sendKey':
             self.sendKeys(gwId, [str(payload['param1'])])
@@ -628,10 +671,24 @@ class DockerGateway:
                 document.dispatchEvent(new KeyboardEvent('keydown', {'key': '#'}));;""", default,
                 language if isinstance(language, str) else None)
             return res
-        #status = DockerGateway.get_gateway_docker_status(gw_id)
-        if status is None:
-            raise ValueError("Gateway not found")
-        return {"ack": True, "received": payload}
+        elif payload['command'] == 'signIn':
+            ok = self.signIn(gwId, str(payload.get('param1') or ''), str(payload.get('param2') or ''))
+            return {"ack": True, "signIn": ok}
+        elif payload['command'] == 'lobbyAdmit':
+            peerId = str(payload.get('param1') or '')
+            if not self.PEER_ID.fullmatch(peerId):
+                raise ValueError("lobbyAdmit requires the id of a peer in the lobby")
+            return {"ack": True, "lobbyAdmit": self.moderate(gwId, 'admit', peerId)}
+        elif payload['command'] == 'roomLock':
+            lock = payload.get('param1')
+            if lock not in ('on', 'off'):
+                raise ValueError("roomLock param1 must be 'on' or 'off'")
+            return {"ack": True, "roomLock": self.moderate(gwId, 'lock' if lock == 'on' else 'unlock')}
+        elif payload['command'] in self.MODERATION:
+            return {"ack": True, payload['command']: self.moderate(gwId, self.MODERATION[payload['command']])}
+        else:
+            raise ValueError("unknown command")
+        return {"ack": True}
 
 # -----------------------
 # Backend selector

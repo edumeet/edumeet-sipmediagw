@@ -76,13 +76,19 @@ class Menu {
             menu.style.left = left;
             menu.style.zIndex = "9999";
             menu.style.padding = "10px";
+            menu.style.display = "block";
             document.body.appendChild(menu);
             menu.appendChild(this.createMenuContainer());
         } else {
             existing.style.display = "block";
         }
+        // Kept with the others, so that # hides the menu shown at the start too, and shows it for the full time.
         if (timeout > 0) {
-            setTimeout(() => this.hideOverlayMenu(menuId), timeout);
+            clearTimeout(this.overlayTimeouts[menuId]);
+            this.overlayTimeouts[menuId] = setTimeout(() => {
+                this.hideOverlayMenu(menuId);
+                delete this.overlayTimeouts[menuId];
+            }, timeout);
         }
     }
 

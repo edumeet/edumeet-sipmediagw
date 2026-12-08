@@ -33,6 +33,7 @@ const REACTIONS = {
 const LOBBY_TIMEOUT = 15 * 60 * 1000;
 // eduMEET reloads after a refused meeting token: the reloaded page keeps the language asked for last.
 const LANGUAGE_KEY = 'sipmediagw.language';
+const MODERATION_ACTIONS = ['signOut', 'admit', 'admitAll', 'lock', 'unlock', 'closeMeeting', 'muteAll', 'stopAllVideo', 'stopAllScreenshare'];
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 
@@ -528,14 +529,48 @@ class EduMeet extends UIHelper {
         if (meetingToken) return { meetingToken };
         const media = this.mediaState();
         if (!media) return null;
+        const automation = this._automationState();
         return {
             media,
             panels: this.panelState(),
             screenShare: this.screenShareState(),
             dualScreen: this.secondScreenEnabled ? this.secondWanted : false,
             secondScreen: this.secondScreenState(),
-            reactions: Object.keys(REACTIONS)
+            reactions: Object.keys(REACTIONS),
+            // The phone opens the sign-in page on this address: the token must be of the tenant of the call.
+            signIn: automation ? Object.assign({}, automation.signIn, { address: window.location.origin }) : null,
+            moderator: automation ? automation.moderator : null
         };
+    }
+
+    // eduMEET pages from before window.edumeetAutomation have no sign-in and no moderation for the room system.
+    _automationState() {
+        const api = window.edumeetAutomation;
+        if (!api || typeof api.state !== 'function') return null;
+        try {
+            return api.state();
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Only in the lobby or in the meeting: the room server takes a sign-in of a peer it has not
+    // let in yet, or that is not joining just now.
+    signIn(token) {
+        const api = window.edumeetAutomation;
+        if (!api || typeof api.signIn !== 'function') return false;
+        if (![ 'lobby', 'joined' ].includes(this._pageState())) return false;
+        return api.signIn(token);
+    }
+
+    // Only with the sign-in of the person holding the phone: a room system that is moderator by itself (the
+    // first one in an unmanaged room) does not hand those rights to every phone paired with it.
+    moderate(action, arg) {
+        const api = window.edumeetAutomation;
+        if (!MODERATION_ACTIONS.includes(action) || !api || typeof api[action] !== 'function') return false;
+        const state = this._automationState();
+        if (action !== 'signOut' && !(state && state.signIn && state.signIn.signedIn)) return false;
+        return action === 'admit' ? api.admit(arg) : api[action]();
     }
 
     async reaction(name) {

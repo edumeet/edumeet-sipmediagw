@@ -1024,6 +1024,123 @@ function paintSecondNav() {
   nav.querySelector('.second-nav__label').textContent = second.index + '/' + second.count + (second.name ? ' ' + second.name : '');
 }
 
+// eduMEET's moderator actions, for a room system logged in with the rights of the person holding the
+// phone: the same actions, and the same questions, as eduMEET's own buttons. Drawn again only when
+// what it shows changes, so a button is not replaced under a finger at every poll.
+let moderationPainted = '';
+
+function moderationRow(label, hint, onClick) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ctrl';
+  btn.innerHTML = '<span class="ctrl__text"><span class="ctrl__state"></span><span class="ctrl__hint"></span></span>';
+  btn.querySelector('.ctrl__state').textContent = label;
+  btn.querySelector('.ctrl__hint').textContent = hint || '';
+  btn.onclick = onClick;
+  return btn;
+}
+
+// Painted again from the state read after the command, also when nothing changed: a switch or a
+// button the room system did not follow must not keep showing what was asked.
+async function moderate(command, param1) {
+  await sendCommand(command, param1 || '', { startPolling: false });
+  moderationPainted = '';
+  await syncCtrlState(true);
+}
+
+function lobbyBlock(lobby, t) {
+  const block = document.createElement('div');
+  block.className = 'lobby';
+  const head = document.createElement('div');
+  head.className = 'lobby__head';
+  const title = document.createElement('span');
+  title.textContent = t.lobby(lobby.length);
+  head.appendChild(title);
+  if (lobby.length) {
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'key small';
+    all.textContent = t.admitAll;
+    all.onclick = () => { all.disabled = true; moderate('lobbyAdmitAll'); };
+    head.appendChild(all);
+  }
+  block.appendChild(head);
+  if (!lobby.length) {
+    const empty = document.createElement('p');
+    empty.className = 'lobby__empty';
+    empty.textContent = t.lobbyEmpty;
+    block.appendChild(empty);
+    return block;
+  }
+  const list = document.createElement('ul');
+  list.className = 'lobby__list';
+  for (const peer of lobby) {
+    const item = document.createElement('li');
+    item.className = 'lobby__item';
+    const name = document.createElement('span');
+    name.className = 'lobby__name';
+    name.textContent = peer.name || t.guest;
+    const admit = document.createElement('button');
+    admit.type = 'button';
+    admit.className = 'key small';
+    admit.textContent = t.admit;
+    admit.onclick = () => { admit.disabled = true; moderate('lobbyAdmit', peer.id); };
+    item.append(name, admit);
+    list.appendChild(item);
+  }
+  block.appendChild(list);
+  return block;
+}
+
+function lockRow(locked, t) {
+  const row = document.createElement('label');
+  row.className = 'ctrl' + (locked ? ' ctrl--on' : '');
+  row.innerHTML = '<span class="ctrl__text"><span class="ctrl__state"></span><span class="ctrl__hint"></span></span>';
+  row.querySelector('.ctrl__state').textContent = locked ? t.roomLocked : t.roomUnlocked;
+  row.querySelector('.ctrl__hint').textContent = t.roomLockHint;
+  const sw = document.createElement('input');
+  sw.type = 'checkbox';
+  sw.className = 'ctrl__switch';
+  sw.checked = !!locked;
+  sw.addEventListener('change', () => moderate('roomLock', sw.checked ? 'on' : 'off'));
+  row.appendChild(sw);
+  return row;
+}
+
+function paintModeration(ui) {
+  const box = $('moderation');
+  const signIn = ui && ui.signIn;
+  // The sign-in page of that eduMEET hands the sign-in to its own SIP gateway, which must be this one.
+  const canLogIn = !!(signIn && !signIn.signedIn && signIn.available && signIn.address && signIn.gateway === window.location.origin);
+  const signedIn = !!(signIn && signIn.signedIn);
+  const mod = signedIn && ui.moderator;
+  const shown = canLogIn || signedIn ? JSON.stringify([ currentLang, signIn, mod ]) : '';
+  if (shown === moderationPainted) return;
+  moderationPainted = shown;
+  box.innerHTML = '';
+  box.hidden = !shown;
+  if (!shown) return;
+
+  const t = TEXTS[currentLang];
+  const confirmed = (body, label, command) => (e) => ask(body, label, () => moderate(command), e.currentTarget);
+  if (signedIn) {
+    box.appendChild(moderationRow(t.signOut, t.signedIn, () => moderate('signOut')));
+  } else {
+    box.appendChild(moderationRow(t.signIn, t.signInHint, () => {
+      window.location.href = `${signIn.address}/sip-signin?gw=${encodeURIComponent(gwId)}`;
+    }));
+  }
+  if (!mod) return;
+  if (mod.canPromote) box.appendChild(lobbyBlock(Array.isArray(mod.lobby) ? mod.lobby : [], t));
+  if (mod.canLock) box.appendChild(lockRow(mod.locked, t));
+  if (mod.canModerate) {
+    box.appendChild(moderationRow(t.muteAll, '', confirmed(t.muteAllBody, t.muteAll, 'muteAll')));
+    box.appendChild(moderationRow(t.stopAllVideo, '', confirmed(t.stopAllVideoBody, t.stopAllVideo, 'stopAllVideo')));
+    box.appendChild(moderationRow(t.stopAllScreenshare, '', confirmed(t.stopAllScreenshareBody, t.stopAllScreenshare, 'stopAllScreenshare')));
+    box.appendChild(moderationRow(t.closeMeeting, '', confirmed(t.closeMeetingBody, t.closeMeetingYes, 'closeMeeting')));
+  }
+}
+
 async function syncCtrlState(force = false) {
   if (!force && Date.now() < ctrlHoldUntil) return;
   const ui = await fetchCtrlState();
@@ -1057,6 +1174,7 @@ async function syncCtrlState(force = false) {
     paintCtrlRow(sw.closest('.ctrl'), icon, on);
   });
   paintDualAvailability();
+  paintModeration(ui);
 }
 
 // After a switch is pressed, the far side can take a moment to apply it.
@@ -1211,6 +1329,8 @@ async function renderMenuOptions() {
   // The chat row sits under the commands rather than among them: typing a
   // message is a different gesture from pressing a control.
   paintDualAvailability();
+  moderationPainted = '';
+  paintModeration(ctrlState);
   const chatRow = $('chat-row');
   chatRow.hidden = !hasChat;
   if (hasChat) {
@@ -1260,6 +1380,14 @@ onReady(() => {
   currentLang = pageLanguage(TEXTS);
   setUpLanguageMenu(TEXTS, currentLang, setLang);
   renderLangSwitch();
+  // Back from the sign-in page of the eduMEET of the call, which the gateway sends here.
+  const params = new URLSearchParams(window.location.search);
+  const signInResult = params.get('signIn');
+  if (signInResult) {
+    say(signInResult === 'ok' ? TEXTS[currentLang].signInDone : TEXTS[currentLang].signInFailed);
+    params.delete('signIn');
+    history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+  }
   fetchIvrConfigAndRestoreState();
   // call after initial render to hide slide-controls when appropriate
   updateSlideControlsVisibility();

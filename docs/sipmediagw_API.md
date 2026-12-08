@@ -128,8 +128,8 @@ Success (200):
 {
   "status": "success",
   "data": {
-    "ack": true,
-    "received": { /* echoed payload from gateway or launcher */ }
+    "ack": true
+    /* plus fields of the command, for example "uiState", "signIn" or "lobbyAdmit" */
   }
 }
 ```
@@ -137,6 +137,7 @@ Success (200):
 Errors:
 - 404 — gateway not found
 - 403 — gateway in a stopped state (commands disallowed)
+- 404 for an unknown command (the payload is not sent back)
 
 ---
 

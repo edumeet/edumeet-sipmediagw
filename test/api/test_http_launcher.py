@@ -2,8 +2,10 @@ import pytest
 from unittest.mock import Mock, patch, MagicMock
 from fastapi.testclient import TestClient
 import json
+import re
 import sys
 import os
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -631,8 +633,7 @@ class TestSendCommandMethod:
                 patch.object(DockerGateway, 'executeInExistingChromeSession') as execute:
             popen.return_value.communicate.return_value = (b'3', b'')
             result = DockerGateway().sendCommand("my-gw", {"command": command, "param1": value})
-        assert result["ack"] is True
-        assert result["received"]["command"] == command
+        assert result == {"ack": True}
         gw_id, script, sent = execute.call_args.args
         assert gw_id == "3" and sent == keys
         assert "document.dispatchEvent(new KeyboardEvent('keydown'" in script
@@ -837,6 +838,112 @@ class TestSendCommandConnector:
         gw, execute, _ = connector_gw
         execute.return_value = False
         assert gw.sendCommand("my-gw", {"command": "meetingToken", "param1": "K7M2QX9HT4WP"}) == {"ack": True, "ok": False}
+
+    def test_an_unknown_command_is_refused_and_not_sent_back(self, connector_gw):
+        gw, execute, _ = connector_gw
+        with pytest.raises(ValueError, match="unknown command"):
+            gw.sendCommand("my-gw", {"command": "nope", "param1": "secret"})
+        execute.assert_not_called()
+
+    @pytest.mark.parametrize("command", ["meetingToken", "signIn", "sendChat"])
+    def test_tokens_and_chat_are_not_logged(self, connector_gw, capsys, command):
+        gw, execute, _ = connector_gw
+        execute.return_value = True
+        try:
+            gw.sendCommand("my-gw", {"command": command, "param1": "eyJx.eyJy.c2ln", "param2": "https://edumeet.example.org"})
+        except ValueError:
+            pass
+        out = capsys.readouterr().out
+        assert "eyJx.eyJy.c2ln" not in out
+        assert "'param1': '***'" in out
+
+    def test_other_commands_are_logged_as_they_are(self, connector_gw, capsys):
+        gw, _, _ = connector_gw
+        gw.sendCommand("my-gw", {"command": "sendKey", "param1": "5"})
+        assert "'param1': '5'" in capsys.readouterr().out
+
+
+class TestSignInAndModeration:
+    """A room system logged in with the rights of the person holding the phone."""
+
+    TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiI2In0.c2lnbmF0dXJl"
+    ORIGIN = "https://edumeet.example.org"
+
+    def test_sign_in_goes_to_the_page_of_the_same_edumeet(self, connector_gw):
+        gw, execute, _ = connector_gw
+        execute.side_effect = [self.ORIGIN, True]
+        result = gw.sendCommand("my-gw", {"command": "signIn", "param1": self.TOKEN, "param2": self.ORIGIN})
+        assert result == {"ack": True, "signIn": True}
+        assert execute.call_args_list[0].args == ("3", "return window.location.origin;")
+        gw_id, script, token = execute.call_args_list[1].args
+        assert gw_id == "3" and "window.meeting.signIn(arguments[0])" in script and token == self.TOKEN
+
+    def test_sign_in_from_another_edumeet_is_refused(self, connector_gw):
+        gw, execute, _ = connector_gw
+        execute.return_value = "https://other.example.org"
+        result = gw.sendCommand("my-gw", {"command": "signIn", "param1": self.TOKEN, "param2": self.ORIGIN})
+        assert result == {"ack": True, "signIn": False}
+        assert execute.call_count == 1
+
+    @pytest.mark.parametrize("token, origin", [
+        ("", ORIGIN), ("not-a-token", ORIGIN), ("a.b.c'); alert(1)//", ORIGIN), ("a." * 9000 + "b", ORIGIN), (TOKEN, ""),
+    ])
+    def test_sign_in_needs_a_token_and_the_origin(self, connector_gw, token, origin):
+        gw, execute, _ = connector_gw
+        execute.return_value = self.ORIGIN
+        result = gw.sendCommand("my-gw", {"command": "signIn", "param1": token, "param2": origin})
+        assert result == {"ack": True, "signIn": False}
+        assert all("signIn" not in call.args[1] for call in execute.call_args_list)
+
+    @pytest.mark.parametrize("command, action", [
+        ("signOut", "signOut"), ("lobbyAdmitAll", "admitAll"), ("closeMeeting", "closeMeeting"), ("muteAll", "muteAll"),
+        ("stopAllVideo", "stopAllVideo"), ("stopAllScreenshare", "stopAllScreenshare"),
+    ])
+    def test_moderation_commands_go_to_the_page(self, connector_gw, command, action):
+        gw, execute, _ = connector_gw
+        execute.return_value = True
+        assert gw.sendCommand("my-gw", {"command": command}) == {"ack": True, command: True}
+        gw_id, script, sent, arg = execute.call_args.args
+        assert gw_id == "3" and "window.meeting.moderate(arguments[0], arguments[1])" in script
+        assert (sent, arg) == (action, None)
+
+    def test_admit_one_peer(self, connector_gw):
+        gw, execute, _ = connector_gw
+        execute.return_value = True
+        peer = "4f0c8a2e-9b1d-4c6e-8f3a-2d5b7e9c1a0f"
+        assert gw.sendCommand("my-gw", {"command": "lobbyAdmit", "param1": peer}) == {"ack": True, "lobbyAdmit": True}
+        assert execute.call_args.args[2:] == ("admit", peer)
+
+    @pytest.mark.parametrize("peer", ["", None, "a b", "x');alert(1)//", "a" * 65])
+    def test_admit_needs_a_peer_id(self, connector_gw, peer):
+        gw, execute, _ = connector_gw
+        with pytest.raises(ValueError, match="lobbyAdmit"):
+            gw.sendCommand("my-gw", {"command": "lobbyAdmit", "param1": peer})
+        execute.assert_not_called()
+
+    @pytest.mark.parametrize("value, action", [("on", "lock"), ("off", "unlock")])
+    def test_room_lock(self, connector_gw, value, action):
+        gw, execute, _ = connector_gw
+        execute.return_value = True
+        assert gw.sendCommand("my-gw", {"command": "roomLock", "param1": value}) == {"ack": True, "roomLock": True}
+        assert execute.call_args.args[2:] == (action, None)
+
+    def test_room_lock_value_is_checked(self, connector_gw):
+        gw, execute, _ = connector_gw
+        with pytest.raises(ValueError, match="roomLock"):
+            gw.sendCommand("my-gw", {"command": "roomLock", "param1": "maybe"})
+        execute.assert_not_called()
+
+    def test_a_page_without_the_action_says_no(self, connector_gw):
+        gw, execute, _ = connector_gw
+        execute.return_value = False
+        assert gw.sendCommand("my-gw", {"command": "muteAll"}) == {"ack": True, "muteAll": False}
+
+    def test_the_connector_knows_every_action_the_launcher_sends(self):
+        source = (Path(__file__).resolve().parents[2] / "browsing" / "assets" / "edumeet.js").read_text(encoding="utf-8")
+        listed = re.search(r"const MODERATION_ACTIONS = \[([^\]]*)\]", source).group(1)
+        actions = set(re.findall(r"'([A-Za-z]+)'", listed))
+        assert set(DockerGateway.MODERATION.values()) | {"admit", "lock", "unlock"} <= actions
 
     def test_display_name_is_set_in_the_url(self, connector_gw):
         gw, execute, _ = connector_gw

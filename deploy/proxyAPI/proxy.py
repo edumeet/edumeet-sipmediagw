@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.responses import RedirectResponse
-from urllib.parse import quote_plus
+from urllib.parse import parse_qs, quote_plus
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -681,6 +681,55 @@ async def pairingResolve(request: Request):
     return {"status": "success", "error": None, "data": {"gw_id": gwId}}
 
 
+@app.get("/signin/info")
+async def signinInfo(gw_id: str = ""):
+    """Which room system and room a call is, for the sign-in page on the eduMEET of the call.
+
+    That page is on another address, so any origin may read the answer: it tells nothing that
+    /status does not tell to whoever has the gateway id.
+    """
+    cors = {"Access-Control-Allow-Origin": "*"}
+    status = getGatewayStatusFromRedis(gw_id) if gw_id else None
+    data = (status or {}).get("data") or {}
+    if data.get("gw_state") != "started" or not data.get("room"):
+        return JSONResponse(status_code=404, content={}, headers=cors)
+    name = data.get("peer_name") or data.get("physical_room") or data.get("peer_uri") or ""
+    return JSONResponse(content={"name": name, "room": data.get("room")}, headers=cors)
+
+
+@app.post("/signin")
+async def signin(request: Request):
+    """The sign-in page on the eduMEET of the call hands a person's sign-in to the room system.
+
+    A form post, so that the phone shows the remote control again afterwards. The token is not logged,
+    and the Origin goes to the gateway, which takes the token only from the eduMEET its browser is on.
+    """
+    fields = parse_qs((await request.body()).decode("utf-8", "replace"))
+    gwId = (fields.get("gw_id") or [""])[0]
+    token = (fields.get("token") or [""])[0]
+
+    limited = tooManyCodeTries(request)
+    raw = redisClient.get(f"gateway:{gwId}") if gwId else None
+    if not raw:
+        noteFailedCodeTry(request)
+        return RedirectResponse(url="/pairing", status_code=303)
+
+    gw = gwLoad(raw)
+    ok = False
+    if not limited and gw.get("gw_state") == "started" and token:
+        payload = {"command": "signIn", "param1": token, "param2": request.headers.get("origin", "")}
+        try:
+            async with httpx.AsyncClient(timeout=30) as client:
+                answer = await client.post(gatewayUrl(gw["gw_ip"], "command"), json={"gw_id": gwId, "payload": payload})
+            ok = bool((answer.json().get("data") or {}).get("signIn"))
+        except (httpx.HTTPError, ValueError, AttributeError):
+            ok = False
+
+    if not ok:
+        noteFailedCodeTry(request)
+    return RedirectResponse(url=f"/interact?gwId={quote_plus(gwId)}&signIn={'ok' if ok else 'failed'}", status_code=303)
+
+
 @app.get("/interact")
 async def interact(request: Request):
 
@@ -966,6 +1015,13 @@ async def genericGatewayProxy(request: Request, endpoint: str):
 
 @app.api_route("/command", methods=["POST"])
 async def commandGateway(request: Request):
+    # A sign-in comes only through /signin, which passes on the Origin of the eduMEET page it comes from.
+    try:
+        command = ((await request.json()).get("payload") or {}).get("command")
+    except (ValueError, AttributeError):
+        command = None
+    if command == "signIn":
+        raise HTTPException(status_code=403, detail="Sign-in goes through /signin")
     return await genericGatewayProxy(request, "command")
 
 @app.api_route("/ivrConfig", methods=["GET"])

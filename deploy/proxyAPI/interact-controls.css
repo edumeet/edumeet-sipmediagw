@@ -80,9 +80,10 @@ button.ctrl:focus-visible { outline: 2px solid var(--bf); outline-offset: 2px; }
 .ctrl__switch:checked::after { background: #fff; transform: translateX(1rem); }
 .ctrl__switch:focus-visible { outline: 2px solid var(--bf); outline-offset: 2px; }
 
-/* The conference being driven, on its platform */
-.chosen__room { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
-.chosen__room::before { content: "\2014"; margin-right: .35rem; }
+/* The conference being driven, on its platform: the room matters as much as the platform. */
+.chosen { flex-wrap: wrap; }
+.chosen__room { font-size: 1.15rem; font-weight: 700; color: var(--txt); overflow-wrap: anywhere; }
+.chosen__room::before { content: "\00B7"; margin-right: .55rem; color: var(--muted); font-weight: 400; }
 
 /* Chat */
 .chat-row { display: flex; gap: .5rem; margin-top: .6rem; }
@@ -269,3 +270,13 @@ button.ctrl:focus-visible { outline: 2px solid var(--bf); outline-offset: 2px; }
 #slide-fullscreen svg { width: .9rem; height: .9rem; fill: currentColor; }
 #slide-fullscreen { margin-left: auto; }
 #slide-close { margin-left: .25rem; }
+
+/* Logging in and the moderator actions: the same rows as the commands, and the
+   lobby as a list with one Admit per person. */
+.moderation { display: grid; gap: .5rem; margin-top: .8rem; }
+.lobby { padding: .5rem .7rem; border-radius: .55rem; background: var(--tile); box-shadow: inset 0 0 0 1px var(--border); }
+.lobby__head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .85rem; font-weight: 600; }
+.lobby__list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .35rem; }
+.lobby__item { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .85rem; }
+.lobby__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby__empty { margin: .3rem 0 0; font-size: .75rem; color: var(--muted); }
