@@ -1,3 +1,10 @@
+// Long enough to scan the QR code, without covering the meeting for the rest of the call when forgotten.
+const KEYPAD_HELP_MS = 60000;
+const HIDE_HINT = {
+    en: "Press # again to hide",
+    fr: "Appuyez de nouveau sur # pour masquer",
+};
+
 class Menu {
     constructor(menu, lang) {
         this.meeting = window.meeting;
@@ -108,7 +115,16 @@ class Menu {
             column.appendChild(this.createFlexLine(option));
         });
 
+        const hint = document.createElement("div");
+        hint.textContent = HIDE_HINT[this.lang] || HIDE_HINT.en;
+        Object.assign(hint.style, {
+            marginTop: "12px",
+            fontSize: "0.9em",
+            color: "#52616c",
+        });
+
         container.appendChild(column);
+        container.appendChild(hint);
         return container;
     }
 
@@ -188,7 +204,7 @@ class Menu {
 
     interact(key) {
         if (key == "#") {
-            this.toggleOverlayMenu("menu_dtmf", 5000);
+            this.toggleOverlayMenu("menu_dtmf", KEYPAD_HELP_MS);
         }
         else if(key == "*"){
             this.toggleOverlayImage('menu_icon', 5000);
