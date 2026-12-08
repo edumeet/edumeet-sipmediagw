@@ -280,3 +280,10 @@ button.ctrl:focus-visible { outline: 2px solid var(--bf); outline-offset: 2px; }
 .lobby__item { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .85rem; }
 .lobby__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lobby__empty { margin: .3rem 0 0; font-size: .75rem; color: var(--muted); }
+
+/* A laptop or a tablet: the room system's own switches beside the meeting, in the order a phone shows them. */
+@media (min-width: 46rem) {
+  .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; margin-top: .8rem; align-items: start; }
+  .controls__col { display: grid; gap: .6rem; }
+  #screen-controls .controls__col > * { margin-top: 0; }
+}

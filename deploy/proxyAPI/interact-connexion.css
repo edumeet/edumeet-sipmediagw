@@ -225,3 +225,10 @@
 }
 .room__save { background: var(--bf); color: #fff; font-weight: 600; }
 .room__cancel { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--txt); }
+
+/* A laptop or a tablet: the page takes the width the meeting controls use, the forms keep a phone's. */
+@media (min-width: 46rem) {
+  .wrap { max-width: 60rem; }
+  #screen-platforms, #screen-meeting, #screen-token { max-width: 32rem; margin: 0 auto; }
+  .hangup { max-width: 26rem; margin-left: auto; margin-right: auto; }
+}

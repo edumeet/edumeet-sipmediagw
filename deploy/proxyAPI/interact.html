@@ -114,31 +114,37 @@
       <span class="chosen__room" id="in-call-room"></span>
     </p>
 
-    <div class="ctrl-list" id="ctrl-list"></div>
-
-    <!-- Logging in gives the room system the rights of the person with the phone in the meeting;
-         the moderator actions below go as far as those rights do. -->
-    <div class="moderation" id="moderation" hidden></div>
-
-    <div class="chat-row" id="chat-row" hidden>
-      <input type="text" class="chat-input" id="chat-input" autocomplete="off">
-      <button type="button" class="chat-send" id="chat-send"></button>
-    </div>
-
-    <!-- Reactions go by name rather than by key: they have none on the room
-         keypad. -->
-    <div class="reactions" id="reactions" hidden></div>
-
-    <div class="ctrl-more" id="ctrl-more"></div>
-
-    <div id="slide-controls">
-      <!-- A tile rather than a full-width row: the other meeting services
-           (stream, record, transcribe) are to sit beside it. -->
-      <div class="capture">
-        <button id="btn-slideShot" type="button" class="key capture__btn"></button>
-        <div id="slide-hint" class="capture__hint"></div>
+    <div class="controls">
+      <div class="controls__col">
+        <div class="ctrl-list" id="ctrl-list"></div>
       </div>
-      <div id="slide-gallery" aria-live="polite"></div>
+
+      <div class="controls__col">
+        <!-- Logging in gives the room system the rights of the person with the phone in the meeting;
+             the moderator actions below go as far as those rights do. -->
+        <div class="moderation" id="moderation" hidden></div>
+
+        <div class="chat-row" id="chat-row" hidden>
+          <input type="text" class="chat-input" id="chat-input" autocomplete="off">
+          <button type="button" class="chat-send" id="chat-send"></button>
+        </div>
+
+        <!-- Reactions go by name rather than by key: they have none on the room
+             keypad. -->
+        <div class="reactions" id="reactions" hidden></div>
+
+        <div class="ctrl-more" id="ctrl-more"></div>
+
+        <div id="slide-controls">
+          <!-- A tile rather than a full-width row: the other meeting services
+               (stream, record, transcribe) are to sit beside it. -->
+          <div class="capture">
+            <button id="btn-slideShot" type="button" class="key capture__btn"></button>
+            <div id="slide-hint" class="capture__hint"></div>
+          </div>
+          <div id="slide-gallery" aria-live="polite"></div>
+        </div>
+      </div>
     </div>
   </section>
 
