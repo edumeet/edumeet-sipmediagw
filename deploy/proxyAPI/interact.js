@@ -1124,10 +1124,15 @@ function paintModeration(ui) {
   const t = TEXTS[currentLang];
   const confirmed = (body, label, command) => (e) => ask(body, label, () => moderate(command), e.currentTarget);
   if (signedIn) {
-    box.appendChild(moderationRow(t.signOut, t.signedIn, () => moderate('signOut')));
+    box.appendChild(moderationRow(t.signOut, t.signedIn, () => {
+      // Also logs this phone out of that eduMEET and of the identity provider, as Log out there does, in a
+      // tab that closes itself. Opened in the tap: a browser opens a tab only then.
+      if (signIn.address) window.open(`${signIn.address}/sip-login?signout`, 'edumeetSignOut');
+      return moderate('signOut');
+    }));
   } else {
     box.appendChild(moderationRow(t.signIn, t.signInHint, () => {
-      window.location.href = `${signIn.address}/sip-signin?gw=${encodeURIComponent(gwId)}`;
+      window.location.href = `${signIn.address}/sip-login?gw=${encodeURIComponent(gwId)}`;
     }));
   }
   if (!mod) return;
