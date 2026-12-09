@@ -1132,7 +1132,8 @@ function paintModeration(ui) {
     }));
   } else {
     box.appendChild(moderationRow(t.signIn, t.signInHint, () => {
-      window.location.href = `${signIn.address}/sip-login?gw=${encodeURIComponent(gwId)}`;
+      // In the portal's frame (the only one this page may be in), the sign-in page, which refuses frames, takes the window.
+      (window.top || window).location.href = `${signIn.address}/sip-login?gw=${encodeURIComponent(gwId)}`;
     }));
   }
   if (!mod) return;
