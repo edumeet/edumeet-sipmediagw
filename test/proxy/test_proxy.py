@@ -7,8 +7,9 @@ import pytest
 from unittest.mock import Mock, patch, MagicMock, AsyncMock, mock_open
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
-from deploy.proxyAPI import proxy
 from fake_redis import DictRedis
+
+from deploy.proxyAPI import proxy
 
 pytestmark = pytest.mark.usefixtures("disable_proxy_monitor_gateways")
 
