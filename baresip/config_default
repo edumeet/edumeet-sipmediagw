@@ -32,7 +32,7 @@ audio_player		pulse,VirtMicSink0
 audio_source		pulse,VirtMicSrc1
 audio_alert		pulse,VirtMicSink0
 #ausrc_srate		48000
-#auplay_srate		48000
+auplay_srate		48000
 ausrc_channels		1
 auplay_channels		1
 audio_txmode		poll	# poll, thread

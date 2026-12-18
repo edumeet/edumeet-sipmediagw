@@ -1,0 +1,31 @@
+diff --git a/src/audio.c b/src/audio.c
+index fc5c10d..5908872 100644
+--- a/src/audio.c
++++ b/src/audio.c
+@@ -1362,6 +1362,12 @@ int audio_encoder_set(struct audio *a, const struct aucodec *ac,
+ 
+ 		tx->enc = mem_deref(tx->enc);
+ 		tx->ac = ac;
++
++		if (!list_isempty(baresip_aufiltl())) {
++			err = aufilt_setup(a, baresip_aufiltl());
++			if (err)
++				return err;
++		}
+ 	}
+ 
+ 	if (ac->encupdh) {
+@@ -1430,6 +1436,13 @@ int audio_decoder_set(struct audio *a, const struct aucodec *ac,
+ 	if (err)
+ 		return err;
+ 
++	if (reset && !list_isempty(baresip_aufiltl())) {
++		err = aufilt_setup(a, baresip_aufiltl());
++		if (err) {
++			return err;
++		}
++	}
++
+ 	stream_set_srate(a->strm, 0, ac->crate);
+ 	if (reset || !aurecv_player_started(a->aur))
+ 		err |= aurecv_start_player(a->aur, baresip_auplayl());

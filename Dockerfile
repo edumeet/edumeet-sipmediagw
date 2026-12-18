@@ -16,6 +16,7 @@ ENV BARESIP_BRANCH=${BARESIP_BRANCH} \
 # The second screen: baresip sends one area of the virtual screen (":99+2560+0").
 # Audio: the codec is the first supported remote format with a codec, so telephone-event listed
 # before the codecs (Pexip) no longer leaves the call without audio.
+# Audio: after a codec change during the call the audio filters are set up again (baresip #3685).
 COPY patches /tmp/patches
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,6 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && cmake --install build && cd .. \
     && git clone --branch ${BARESIP_BRANCH} https://github.com/Renater/baresip.git && cd baresip \
     && patch -p1 < /tmp/patches/x11grab-offset.patch && patch -p1 < /tmp/patches/audio-first-codec.patch \
+    && patch -p1 < /tmp/patches/audio-filters-after-codec-switch.patch \
     && cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && cmake --install build && cd .. \
     && rm -r baresip re \
     && apt-get remove --purge -y \
